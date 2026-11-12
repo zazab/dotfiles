@@ -68,6 +68,7 @@
     - alias.d/ssh
     - profile.d/fzf
     - profile.d/keybindings
+    - profile.d/keybindings-tmux
     - profile.d/tokens
     - profile.d/zsh_autosuggestions
     - zshrc.d/alias_expand
