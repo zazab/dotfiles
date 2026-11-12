@@ -17,4 +17,5 @@
     - lsync
     - lsyncs
     - lsyncs_status
+    - cal_ghost_check
 ...

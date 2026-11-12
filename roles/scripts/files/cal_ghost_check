@@ -1,0 +1,416 @@
+#!/bin/bash
+# cal_ghost_check — detect drifted Outlook/Exchange calendar data in Calendar.app.
+#
+# Calendar.app's Exchange client (exchangesyncd) can stop applying deletions while
+# it keeps applying creates/updates. The result: events you deleted or moved in
+# Outlook stay visible forever ("ghosts"), and the local event count slowly grows.
+#
+# This script snapshots the EventKit store, compares it with the previous run and
+# reports drift indicators. When it warns, the fix is:
+#   quit Calendar -> System Settings > Internet Accounts > Exchange >
+#   toggle "Calendars" off, then on -> let it refetch.
+#
+# Usage:
+#   cal_ghost_check                 # check Exchange calendars, store snapshot
+#   cal_ghost_check --all           # check every calendar (iCloud, Google, ...)
+#   cal_ghost_check --days 90       # narrower window (default 365, +-days)
+#   cal_ghost_check --json          # machine-readable output
+#   cal_ghost_check --no-sync       # skip exchangesyncd liveness check
+#   cal_ghost_check --no-store      # do not update the snapshot file
+#   cal_ghost_check --reset         # drop history and start a fresh snapshot
+#
+# Exit codes: 0 ok, 1 warnings, 2 problems.
+#
+# First run compiles the embedded Swift helper (~10s) and asks for Calendar
+# access once; later runs take about a second.
+
+set -euo pipefail
+
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/cal_ghost_check"
+BIN="$CACHE/cal_ghost_check"
+mkdir -p "$CACHE"
+
+read -r -d '' SWIFT_SRC <<'SWIFT' || true
+import Foundation
+import EventKit
+
+// MARK: - arguments
+
+var windowDays = 365
+var allCalendars = false
+var jsonOutput = false
+var syncCheck = true
+var storeState = true
+var resetState = false
+
+do {
+    let args = Array(CommandLine.arguments.dropFirst())
+    var i = 0
+    while i < args.count {
+        let a = args[i]
+        switch a {
+        case "--all": allCalendars = true
+        case "--json": jsonOutput = true
+        case "--no-sync": syncCheck = false
+        case "--no-store": storeState = false
+        case "--reset": resetState = true
+        case "--help", "-h":
+            print("usage: cal_ghost_check [--all] [--days N] [--json] [--no-sync] [--no-store] [--reset]")
+            exit(0)
+        case "--days":
+            i += 1
+            guard i < args.count, let n = Int(args[i]), n > 0 else {
+                FileHandle.standardError.write("--days needs a positive number\n".data(using: .utf8)!)
+                exit(2)
+            }
+            windowDays = n
+        default:
+            if a.hasPrefix("--days="), let n = Int(a.dropFirst(7)), n > 0 {
+                windowDays = n
+            } else {
+                FileHandle.standardError.write("unknown argument: \(a)\n".data(using: .utf8)!)
+                exit(2)
+            }
+        }
+        i += 1
+    }
+}
+
+// MARK: - calendar access
+
+let store = EKEventStore()
+let sem = DispatchSemaphore(value: 0)
+var accessGranted = false
+if #available(macOS 14.0, *) {
+    store.requestFullAccessToEvents { ok, _ in accessGranted = ok; sem.signal() }
+} else {
+    store.requestAccess(to: .event) { ok, _ in accessGranted = ok; sem.signal() }
+}
+sem.wait()
+guard accessGranted else {
+    FileHandle.standardError.write("no access to Calendar data (System Settings > Privacy & Security > Calendars)\n".data(using: .utf8)!)
+    exit(2)
+}
+
+func sourceTypeName(_ t: EKSourceType) -> String {
+    switch t {
+    case .local: return "local"
+    case .exchange: return "exchange"
+    case .calDAV: return "calDAV"
+    case .mobileMe: return "iCloud"
+    case .subscribed: return "subscribed"
+    case .birthdays: return "birthdays"
+    @unknown default: return "unknown"
+    }
+}
+
+let now = Date()
+let windowStart = now.addingTimeInterval(-Double(windowDays) * 86400)
+let windowEnd = now.addingTimeInterval(Double(windowDays) * 86400)
+
+func normalize(_ s: String?) -> String {
+    (s ?? "")
+        .lowercased()
+        .replacingOccurrences(of: "\u{00a0}", with: " ")
+        .split(separator: " ", omittingEmptySubsequences: true)
+        .joined(separator: " ")
+}
+
+let cancelMarkers = ["canceled", "cancelled", "отменено", "отменён", "отменена", "отменена"]
+
+func looksCancelled(_ title: String) -> Bool {
+    let t = title.lowercased().trimmingCharacters(in: .whitespaces)
+    return cancelMarkers.contains { t.hasPrefix($0) }
+}
+
+func fmtDate(_ d: Date) -> String {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd HH:mm"
+    f.timeZone = TimeZone.current
+    return f.string(from: d)
+}
+
+func prettyDelta(_ n: Int) -> String {
+    n == 0 ? "no change" : (n > 0 ? "+\(n)" : "\(n)")
+}
+
+// MARK: - data collection
+
+struct DupMember {
+    let organizer: String
+    let attendees: Int
+    let uid: String
+}
+
+struct DupGroup {
+    let title: String
+    let start: Date
+    let members: [DupMember]
+    var organizerSplit: Bool { Set(members.map { $0.organizer }).count > 1 }
+}
+
+struct CalReport {
+    var title = ""
+    var sourceType = ""
+    var identifier = ""
+    var count = 0
+    var recurring = 0
+    var detached = 0
+    var futureCancelled: [String] = []
+    var dups: [DupGroup] = []
+}
+
+var reports: [CalReport] = []
+
+for source in store.sources {
+    let calendars = source.calendars(for: .event).filter { _ in
+        allCalendars || source.sourceType == .exchange
+    }
+    for cal in calendars {
+        let events = store.events(matching: store.predicateForEvents(withStart: windowStart,
+                                                                    end: windowEnd,
+                                                                    calendars: [cal]))
+        var r = CalReport()
+        r.title = cal.title
+        r.sourceType = sourceTypeName(source.sourceType)
+        r.identifier = cal.calendarIdentifier
+        r.count = events.count
+
+        var buckets: [String: [EKEvent]] = [:]
+        for e in events {
+            if e.hasRecurrenceRules { r.recurring += 1 }
+            if e.isDetached { r.detached += 1 }
+            let title = e.title ?? "(no title)"
+            if looksCancelled(title), e.startDate > now {
+                r.futureCancelled.append("\(title)  \(fmtDate(e.startDate))")
+            }
+            let key = "\(normalize(title))|\(Int(e.startDate.timeIntervalSince1970))|\(e.isAllDay)"
+            buckets[key, default: []].append(e)
+        }
+
+        for group in buckets.values where group.count > 1 {
+            let uids = Set(group.compactMap { $0.calendarItemExternalIdentifier })
+            guard uids.count > 1 else { continue }
+            let members = group.map {
+                DupMember(organizer: $0.organizer?.name ?? "",
+                          attendees: $0.attendees?.count ?? 0,
+                          uid: $0.calendarItemExternalIdentifier ?? "")
+            }
+            r.dups.append(DupGroup(title: group[0].title ?? "(no title)",
+                                   start: group[0].startDate,
+                                   members: members))
+        }
+
+        reports.append(r)
+    }
+}
+
+// MARK: - previous snapshot
+
+let stateDir = (ProcessInfo.processInfo.environment["XDG_STATE_HOME"].map { "\($0)/cal_ghost_check" })
+    ?? "\(NSHomeDirectory())/.local/state/cal_ghost_check"
+try? FileManager.default.createDirectory(atPath: stateDir, withIntermediateDirectories: true)
+let statePath = "\(stateDir)/state.json"
+
+// snapshots are keyed by scope+window so that e.g. "--days 30" does not
+// clobber the reference used by the default 365-day run
+let snapshotKey = "\(allCalendars ? "all" : "exchange"):\(windowDays)"
+
+var previous: [String: Int] = [:]
+var history: [[String: Any]] = []
+if resetState { try? FileManager.default.removeItem(atPath: statePath) }
+if let data = FileManager.default.contents(atPath: statePath),
+   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+   let snapshots = root["snapshots"] as? [String: Any],
+   let snap = snapshots[snapshotKey] as? [String: Any] {
+    if let cals = snap["calendars"] as? [String: Int] { previous = cals }
+    if let runs = snap["runs"] as? [[String: Any]] { history = runs }
+}
+let hadBaseline = !previous.isEmpty
+
+// MARK: - sync daemon liveness
+
+var syncInfo: [String: Any] = ["checked": false]
+if syncCheck {
+    let proc = Process()
+    proc.executableURL = URL(fileURLWithPath: "/usr/bin/log")
+    proc.arguments = ["show", "--last", "3h", "--style", "compact", "--predicate",
+                      "process == \"exchangesyncd\" AND eventMessage CONTAINS \"response_status\""]
+    let pipe = Pipe()
+    proc.standardOutput = pipe
+    proc.standardError = FileHandle.nullDevice
+    do {
+        try proc.run()
+        let out = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        let text = String(decoding: out, as: UTF8.self)
+        let ok = text.components(separatedBy: "response_status=200").count - 1
+        let bad = text.components(separatedBy: "response_status=5").count - 1
+        syncInfo = ["checked": true, "ok_requests": ok, "error_requests": bad,
+                    "window_hours": 3, "healthy": ok > 0 && bad == 0]
+    } catch {
+        syncInfo = ["checked": false, "error": "\(error)"]
+    }
+}
+
+// MARK: - report
+
+var warnings = 0
+var problems = 0
+var jsonCalendars: [[String: Any]] = []
+var totalCount = 0
+var totalPrev = 0
+var dupGroups = 0
+var futureCancelledTotal = 0
+
+let stamp = DateFormatter()
+stamp.dateFormat = "yyyy-MM-dd HH:mm"
+stamp.timeZone = TimeZone.current
+
+if !jsonOutput {
+    print("cal_ghost_check  \(stamp.string(from: now))")
+    print("window: -\(windowDays)d .. +\(windowDays)d   scope: \(allCalendars ? "all calendars" : "Exchange calendars")")
+    print("")
+}
+
+for r in reports.sorted(by: { $0.title < $1.title }) {
+    totalCount += r.count
+    let prev = previous[r.title]
+    totalPrev += prev ?? 0
+    let delta = r.count - (prev ?? r.count)
+
+    let organizerSplit = !r.dups.isEmpty && r.dups.allSatisfy { $0.organizerSplit }
+    if !r.futureCancelled.isEmpty { warnings += 1; futureCancelledTotal += r.futureCancelled.count }
+    if !r.dups.isEmpty {
+        dupGroups += r.dups.count
+        // duplicates created by different organizers exist on the server itself,
+        // so they are informational: a cache rebuild cannot remove them
+        if !organizerSplit { problems += 1 }
+    }
+    if let p = prev, abs(delta) > max(10, Int(Double(p) * 0.01)) { warnings += 1 }
+
+    if !jsonOutput {
+        print("\(r.sourceType) / \(r.title)")
+        let changeText = prev == nil ? "first run" : "prev \(prev!), \(prettyDelta(delta))"
+        print("  events            \(r.count)   (\(changeText))")
+        print("  recurring         \(r.recurring)")
+        print("  detached          \(r.detached)")
+        print("  future cancelled  \(r.futureCancelled.count)\(r.futureCancelled.isEmpty ? "" : "   [warn]")")
+        for c in r.futureCancelled.prefix(5) { print("      \(c)") }
+        let dupNote = r.dups.isEmpty ? "" : (organizerSplit ? "   [info: different organizers, server-side]" : "   [problem]")
+        print("  duplicates        \(r.dups.count)\(dupNote)")
+        for d in r.dups.prefix(5) {
+            print("      \(d.title)  \(fmtDate(d.start))")
+            for m in d.members.prefix(4) {
+                print("         - \(m.organizer.isEmpty ? "(no organizer)" : m.organizer), \(m.attendees) attendees, uid \(m.uid.prefix(8))")
+            }
+        }
+        print("")
+    }
+
+    jsonCalendars.append([
+        "calendar": r.title,
+        "source": r.sourceType,
+        "id": r.identifier,
+        "events": r.count,
+        "previous": prev ?? 0,
+        "delta": delta,
+        "recurring": r.recurring,
+        "detached": r.detached,
+        "future_cancelled": r.futureCancelled,
+        "duplicates": r.dups.map {
+            ["title": $0.title, "start": fmtDate($0.start), "organizers": $0.members.map { $0.organizer }]
+        }
+    ])
+}
+
+let totalDelta = hadBaseline ? totalCount - totalPrev : 0
+
+if let healthy = syncInfo["healthy"] as? Bool {
+    if !healthy { warnings += 1 }
+}
+
+if !jsonOutput {
+    if reports.isEmpty {
+        print("no matching calendars found")
+    } else if hadBaseline {
+        print("total: \(totalCount) events (prev \(totalPrev), \(prettyDelta(totalDelta)))")
+    } else {
+        print("total: \(totalCount) events (first run, snapshot becomes the reference)")
+    }
+
+    if let healthy = syncInfo["healthy"] as? Bool {
+        print("sync: exchangesyncd \(healthy ? "healthy" : "NOT confirmed") — \(syncInfo["ok_requests"] ?? 0) ok / \(syncInfo["error_requests"] ?? 0) errors, last 3h")
+    } else if syncInfo["checked"] as? Bool == false {
+        print("sync: exchangesyncd not checked")
+    }
+
+    let verdict = problems > 0 ? "PROBLEMS" : (warnings > 0 ? "WARN" : "OK")
+    print("")
+    print("result: \(verdict)   (\(dupGroups) duplicate group(s), \(futureCancelledTotal) future cancelled, \(warnings) warning(s), \(problems) problem(s))")
+    if verdict != "OK" {
+        print("")
+        print("Ghosts visible? Quit Calendar, then System Settings > Internet Accounts >")
+        print("Exchange > toggle Calendars off and on. That rebuilds the local cache.")
+    }
+} else {
+    let verdict = problems > 0 ? "PROBLEMS" : (warnings > 0 ? "WARN" : "OK")
+    let payload: [String: Any] = [
+        "ok": problems == 0 && warnings == 0,
+        "verdict": verdict,
+        "generated_at": ISO8601DateFormatter().string(from: now),
+        "window_days": windowDays,
+        "scope": allCalendars ? "all" : "exchange",
+        "total_events": totalCount,
+        "total_previous": totalPrev,
+        "total_delta": totalDelta,
+        "baseline": hadBaseline,
+        "calendars": jsonCalendars,
+        "sync": syncInfo,
+        "warnings": warnings,
+        "problems": problems
+    ]
+    let data = try! JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    print(String(decoding: data, as: UTF8.self))
+}
+
+// MARK: - persist snapshot
+
+if storeState {
+    history.append(["at": ISO8601DateFormatter().string(from: now),
+                    "total": totalCount,
+                    "verdict": problems > 0 ? "PROBLEMS" : (warnings > 0 ? "WARN" : "OK")])
+    if history.count > 24 { history.removeFirst(history.count - 24) }
+
+    var snapshots: [String: Any] = [:]
+    if let data = FileManager.default.contents(atPath: statePath),
+       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let existing = root["snapshots"] as? [String: Any] {
+        snapshots = existing
+    }
+    snapshots[snapshotKey] = [
+        "calendars": Dictionary(uniqueKeysWithValues: reports.map { ($0.title, $0.count) }),
+        "runs": history
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: ["snapshots": snapshots], options: [.prettyPrinted]) {
+        try? data.write(to: URL(fileURLWithPath: statePath))
+    }
+}
+
+exit(problems > 0 ? 2 : (warnings > 0 ? 1 : 0))
+SWIFT
+
+sum="$(printf '%s' "$SWIFT_SRC" | shasum -a 256 | awk '{print $1}')"
+stamp_file="$CACHE/source.sha256"
+
+if [[ ! -x "$BIN" || "$(cat "$stamp_file" 2>/dev/null || true)" != "$sum" ]]; then
+    printf '%s\n' "$SWIFT_SRC" > "$CACHE/cal_ghost_check.swift"
+    echo "building cal_ghost_check (first run only)..." >&2
+    if ! swiftc -O -o "$BIN" "$CACHE/cal_ghost_check.swift" 2>"$CACHE/build.log"; then
+        echo "build failed, see $CACHE/build.log" >&2
+        exit 2
+    fi
+    printf '%s\n' "$sum" > "$stamp_file"
+fi
+
+exec "$BIN" "$@"
