@@ -1,11 +1,14 @@
 # DOTFILES
 
+Ghostty, Alacritty, Neovim и tmux используют светлую палитру Iceberg.
+fzf настроен на светлый фон, bat — на тему GitHub.
+
 ## vim
 
 ## zellij
 
 Устанавливает Zellij и разворачивает конфигурацию с tmux-совместимыми
-клавишами, темой Tokio Night и строкой состояния `zjstatus`.
+клавишами, светлой темой Iceberg Light и строкой состояния `zjstatus`.
 
 tmux и Zellij могут быть установлены одновременно. По умолчанию Alacritty
 запускает tmux; для запуска Zellij выберите его при применении shell-роли:

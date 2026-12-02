@@ -7,4 +7,5 @@ load('user.settings')
 load('user.keymaps')
 require('user.plugins')
 
+vim.opt.background = 'light'
 pcall(vim.cmd.colorscheme, 'iceberg')

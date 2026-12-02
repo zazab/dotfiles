@@ -13,29 +13,39 @@ zle -N insert-next-word
 # Screen word completion from tmux pane
 screen-word-complete() {
   [[ -n $TMUX_PANE ]] || { zle -M 'screen completion requires tmux'; return 1 }
+  local prefix cursor_y
   POSTDISPLAY=
 
   if (( !screen_word_candidate )) || [[ $LBUFFER != $screen_word_last_lbuffer || $RBUFFER != $screen_word_last_rbuffer ]]; then
-    local prefix="${LBUFFER##*[[:space:]]}"
+    prefix="${LBUFFER##*[[:space:]]}"
     screen_word_head="${LBUFFER[1,$(( ${#LBUFFER} - ${#prefix} ))]}"
-    screen_word_candidates=(${(f)"$(tmux capture-pane -pF -t "$TMUX_PANE" | awk -v prefix="$prefix" '
-      {
-        flag = $1
-        if (index(flag, "X")) input = NR
-        sub(/^[^ ]+ /, "")
-        if (!index(flag, "X")) lines[NR] = $0
-      }
-      END {
-        for (line = input - 1; line; line--)
-          for (word = split(lines[line], words); word; word--)
-            if (index(words[word], prefix) == 1 && words[word] != prefix && !seen[words[word]]++)
-              print words[word]
-      }
-    ')"})
+    screen_word_candidates=()
+
+    # NOTE: `capture-pane -F` in tmux >= 3.7 prints per-line metadata flags
+    # ('-', 'D', 'O', 'P', 'X', 'H'), it is NOT a format string and does not
+    # mark the cursor line. The cursor row must be queried separately.
+    cursor_y=$(tmux display-message -p -t "$TMUX_PANE" '#{cursor_y}' 2>/dev/null)
+    [[ $cursor_y == <-> ]] || { zle -M 'screen completion: cannot read cursor row'; return 1 }
+
+    if (( cursor_y > 0 )); then
+      # Capture only the lines above the cursor row (the prompt/command line is
+      # skipped). -J joins wrapped lines so words broken by the pane width stay
+      # whole.
+      screen_word_candidates=(${(f)"$(tmux capture-pane -pJ -t "$TMUX_PANE" -E $(( cursor_y - 1 )) | awk -v prefix="$prefix" '
+        {
+          for (word = 1; word <= NF; word++)
+            if (index($word, prefix) == 1 && $word != prefix && !seen[$word]++)
+              print $word
+        }')"})
+    fi
+
     screen_word_candidate=0
   fi
 
-  (( ${#screen_word_candidates} )) || { zle -M 'no screen completion'; return 1 }
+  (( ${#screen_word_candidates} )) || {
+    zle -M "no screen completion for '${prefix:-<empty>}' (cursor_y=${cursor_y:-?})"
+    return 1
+  }
   (( screen_word_candidate = screen_word_candidate % ${#screen_word_candidates} + 1 ))
   LBUFFER="${screen_word_head}${screen_word_candidates[screen_word_candidate]}"
   screen_word_last_lbuffer=$LBUFFER

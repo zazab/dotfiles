@@ -28,6 +28,12 @@
     dest: "{{ ansible_facts['user_dir'] }}/.tmux/scripts/toggle-pane-titles"
     mode: '0755'
 
+- name: Install tmux floating pane toggle script
+  ansible.builtin.copy:
+    src: toggle-float
+    dest: "{{ ansible_facts['user_dir'] }}/.tmux/scripts/toggle-float"
+    mode: '0755'
+
 - name: Install TPM
   ansible.builtin.git:
     repo: https://github.com/tmux-plugins/tpm

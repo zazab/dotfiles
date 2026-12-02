@@ -1,0 +1,87 @@
+#!/usr/bin/env zsh
+# Toggle a persistent floating "scratchpad" pane for a tmux window.
+# Requires tmux >= 3.8 (floating panes).
+#
+# Hide: the floating pane is parked, alive and invisible, in a dedicated
+# detached session ("tmux-floats"); the window's tiled panes are not touched.
+# Show: the pane is brought back into the window and re-floated at the exact
+# geometry saved at hide time. The pane id and geometry are kept in the
+# @float-pane / @float-geom window options, so the same pane (and its
+# running program) survives show/hide cycles indefinitely.
+#
+# Usage: toggle-float [target]   (default: active session:window)
+
+emulate -L zsh
+
+TMUX_CMD=${TMUX_CMD:-tmux}
+PARK_SESSION=tmux-floats
+
+target=${1:-$($TMUX_CMD display -p '#{session_name}:#{window_index}')}
+[[ -n $target ]] || exit 1
+# Normalise (expands ^, =, window names, etc.) so state comparisons match.
+target=$($TMUX_CMD display -p -t $target '#{session_name}:#{window_index}')
+[[ -n $target ]] || exit 1
+
+fpane=$($TMUX_CMD show-options -wv -t $target @float-pane 2>/dev/null) || fpane=
+alive=$($TMUX_CMD display -p -t $fpane '#{pane_dead}' 2>/dev/null)
+
+# --- HIDE: pane exists, is alive and currently in this window ---------------
+if [[ -n $fpane && $alive == 0 ]]; then
+  cur_win=$($TMUX_CMD display -p -t $fpane '#{session_name}:#{window_index}')
+  if [[ $cur_win == $target ]]; then
+    if (( $($TMUX_CMD display -p -t $target '#{window_panes}') <= 1 )); then
+      $TMUX_CMD display-message "float toggle: refusing to hide the only pane"
+      exit 1
+    fi
+    # Save geometry so show can restore it exactly. tmux measures float
+    # args against borders (sx-2/sy-2) and offsets (+1), hence the deltas.
+    geom=$($TMUX_CMD display -p -t $fpane \
+      '#{pane_width} #{pane_height} #{pane_left} #{pane_top}')
+    $TMUX_CMD set-option -w -t $target @float-geom $geom
+    read -r w h x y <<< $geom
+    # Park the pane in the dedicated detached session (created on demand).
+    if ! $TMUX_CMD has-session -t "=$PARK_SESSION" 2>/dev/null; then
+      $TMUX_CMD new-session -d -s $PARK_SESSION \
+        -x $($TMUX_CMD display -p -t $target '#{window_width}') \
+        -y $($TMUX_CMD display -p -t $target '#{window_height}') 'zsh -f'
+    fi
+    $TMUX_CMD join-pane -d -s $fpane -t "$PARK_SESSION:^"
+    exit 0
+  fi
+fi
+
+# --- SHOW -------------------------------------------------------------------
+if [[ -z $fpane || $alive != 0 ]]; then
+  # Pane never existed or died: create a fresh floating pane.
+  cwd=$($TMUX_CMD display -p -t $target '#{pane_current_path}')
+  fpane=$($TMUX_CMD new-pane -d -P -F '#{pane_id}' -t $target \
+    -x 70% -y 50% -X 15% -Y 25% -c $cwd 2>/dev/null)
+  [[ -n $fpane ]] || exit 1
+  geom=$($TMUX_CMD display -p -t $fpane \
+    '#{pane_width} #{pane_height} #{pane_left} #{pane_top}')
+  $TMUX_CMD set-option -w -t $target @float-pane $fpane
+  $TMUX_CMD set-option -w -t $target @float-geom $geom
+  $TMUX_CMD select-pane -t $fpane
+  exit 0
+fi
+
+# Parked somewhere else: bring it back into this window (temporarily as a
+# tiled split), then re-float it with the saved geometry. The split is
+# dissolved by re-floating, so tiled panes keep their sizes.
+geom=$($TMUX_CMD show-options -wv -t $target @float-geom 2>/dev/null) || geom=
+[[ -n $geom ]] || geom='70% 50% 15% 25%'
+read -r w h x y <<< $geom
+
+tiled=$($TMUX_CMD list-panes -t $target -F '#{pane_floating_flag} #{pane_id}' \
+  | awk '$1 == 0 { print $2; exit }')
+if [[ -z $tiled ]]; then
+  $TMUX_CMD display-message "float toggle: no tiled pane to anchor on"
+  exit 1
+fi
+$TMUX_CMD join-pane -d -s $fpane -t $tiled
+if ! $TMUX_CMD break-pane -W -d -s $fpane \
+    -x $((w + 2)) -y $((h + 2)) -X $((x - 1)) -Y $((y - 1)) 2>/dev/null; then
+  # Fallback: defaults (e.g. the window was resized while hidden).
+  $TMUX_CMD break-pane -W -d -s $fpane -x 70% -y 50% -X 15% -Y 25%
+fi
+$TMUX_CMD select-pane -t $fpane

@@ -5,28 +5,28 @@ layout {
             plugin location="file:{{ ansible_facts['user_dir'] }}/.config/zellij/plugins/zjstatus.wasm" {
                 format_left   "{tabs}"
                 format_center ""
-                format_right  "#[bg=#181926,fg=#494d64] Zellij: #[bg=#181926,fg=#494d64]{session}"
-                format_space  "#[bg=#181926]"
+                format_right  "#[bg=#e8e9ec,fg=#33374c] Zellij: #[bg=#e8e9ec,fg=#33374c]{session}"
+                format_space  "#[bg=#e8e9ec]"
                 format_hide_on_overlength "true"
                 format_precedence "crl"
 
                 border_enabled  "false"
                 border_char     "─"
-                border_format   "#[fg=#6C7086]{char}"
+                border_format   "#[fg=#8389a3]{char}"
                 border_position "top"
 
                 // formatting for inactive tabs
-                tab_normal              "#[bg=#181926,fg=#8bd5ca]#[bg=#8bd5ca,fg=#1e2030,bold]{index} #[bg=#363a4f,fg=#8bd5ca,bold] {name}{floating_indicator}#[bg=#181926,fg=#363a4f,bold]"
-                tab_normal_fullscreen   "#[bg=#181926,fg=#8bd5ca]#[bg=#8bd5ca,fg=#1e2030,bold]{index} #[bg=#363a4f,fg=#8bd5ca,bold] {name}{fullscreen_indicator}#[bg=#181926,fg=#363a4f,bold]"
-                tab_normal_sync         "#[bg=#181926,fg=#8bd5ca]#[bg=#8bd5ca,fg=#1e2030,bold]{index} #[bg=#363a4f,fg=#8bd5ca,bold] {name}{sync_indicator}#[bg=#181926,fg=#363a4f,bold]"
+                tab_normal              "#[bg=#e8e9ec,fg=#3f83a6]#[bg=#3f83a6,fg=#e8e9ec,bold]{index} #[bg=#dcdfe7,fg=#3f83a6,bold] {name}{floating_indicator}#[bg=#e8e9ec,fg=#dcdfe7,bold]"
+                tab_normal_fullscreen   "#[bg=#e8e9ec,fg=#3f83a6]#[bg=#3f83a6,fg=#e8e9ec,bold]{index} #[bg=#dcdfe7,fg=#3f83a6,bold] {name}{fullscreen_indicator}#[bg=#e8e9ec,fg=#dcdfe7,bold]"
+                tab_normal_sync         "#[bg=#e8e9ec,fg=#3f83a6]#[bg=#3f83a6,fg=#e8e9ec,bold]{index} #[bg=#dcdfe7,fg=#3f83a6,bold] {name}{sync_indicator}#[bg=#e8e9ec,fg=#dcdfe7,bold]"
 
                 // formatting for the current active tab
-                tab_active              "#[bg=#181926,fg=#eed49f]#[bg=#eed49f,fg=#1e2030,bold]{index} #[bg=#363a4f,fg=#eed49f,bold] {name}{floating_indicator}#[bg=#181926,fg=#363a4f,bold]"
-                tab_active_fullscreen   "#[bg=#181926,fg=#eed49f]#[bg=#eed49f,fg=#1e2030,bold]{index} #[bg=#363a4f,fg=#eed49f,bold] {name}{fullscreen_indicator}#[bg=#181926,fg=#363a4f,bold]"
-                tab_active_sync         "#[bg=#181926,fg=#eed49f]#[bg=#eed49f,fg=#1e2030,bold]{index} #[bg=#363a4f,fg=#eed49f,bold] {name}{sync_indicator}#[bg=#181926,fg=#363a4f,bold]"
+                tab_active              "#[bg=#e8e9ec,fg=#2d539e]#[bg=#2d539e,fg=#e8e9ec,bold]{index} #[bg=#dcdfe7,fg=#2d539e,bold] {name}{floating_indicator}#[bg=#e8e9ec,fg=#dcdfe7,bold]"
+                tab_active_fullscreen   "#[bg=#e8e9ec,fg=#2d539e]#[bg=#2d539e,fg=#e8e9ec,bold]{index} #[bg=#dcdfe7,fg=#2d539e,bold] {name}{fullscreen_indicator}#[bg=#e8e9ec,fg=#dcdfe7,bold]"
+                tab_active_sync         "#[bg=#e8e9ec,fg=#2d539e]#[bg=#2d539e,fg=#e8e9ec,bold]{index} #[bg=#dcdfe7,fg=#2d539e,bold] {name}{sync_indicator}#[bg=#e8e9ec,fg=#dcdfe7,bold]"
 
                 // separator between the tabs
-                tab_separator           "#[bg=#181926] "
+                tab_separator           "#[bg=#e8e9ec] "
 
                 // indicators
                 tab_sync_indicator       " "
@@ -38,7 +38,7 @@ layout {
                 command_git_branch_interval    "10"
                 command_git_branch_rendermode  "static"
 
-                datetime        "#[fg=#6C7086,bold] {format} "
+                datetime        "#[fg=#8389a3,bold] {format} "
                 datetime_format "%A, %d %b %Y %H:%M"
                 datetime_timezone "Europe/Moscow"
             }
@@ -48,36 +48,36 @@ layout {
                 format_left   "{mode}"
                 format_center ""
                 format_right  "{command_vpn}{datetime}"
-                format_space  "#[bg=#181926]"
+                format_space  "#[bg=#e8e9ec]"
                 format_hide_on_overlength "true"
                 format_precedence "crl"
 
                 border_enabled  "false"
                 border_char     "─"
-                border_format   "#[fg=#6C7086]{char}"
+                border_format   "#[fg=#8389a3]{char}"
                 border_position "bottom"
 
-                mode_normal        "#[bg=#a6da95,fg=#181926,bold] NORMAL#[bg=#181926,fg=#a6da95] #[fg=#a6da95]⌃ P pane  ⌃ T tab  ⌃ N resize  ⌃ H move  ⌃ S scroll  ⌃ O session  ⌃ G lock  ⌃ Q quit"
-                mode_locked        "#[bg=#6e738d,fg=#181926,bold] LOCKED #[bg=#181926,fg=#6e738d] #[fg=#565f89]⌃ G unlock"
-                mode_resize        "#[bg=#8aadf4,fg=#181926,bold] RESIZE#[bg=#181926,fg=#8aadf4] #[fg=#565f89]h/j/k/l grow  H/J/K/L shrink  +/- resize  ⌃ N normal"
-                mode_pane          "#[bg=#8aadf4,fg=#181926,bold] PANE#[bg=#181926,fg=#8aadf4] #[fg=#565f89]h/j/k/l focus  n new  d split↓  r split→  s stack  x close  f fullscreen  c rename"
-                mode_tab           "#[bg=#8aadf4,fg=#181926,bold] TAB#[bg=#181926,fg=#8aadf4] #[fg=#565f89]h/l tab  n new  x close  r rename  s sync  1-9 select"
-                mode_scroll        "#[bg=#8aadf4,fg=#181926,bold] SCROLL#[bg=#181926,fg=#8aadf4] #[fg=#565f89]j/k scroll  ⌃ F/B page  d/u half-page  s search  e edit  ⌃ S normal"
-                mode_enter_search  "#[bg=#8aadf4,fg=#181926,bold] ENT-SEARCH#[bg=#181926,fg=#8aadf4]"
-                mode_search        "#[bg=#8aadf4,fg=#181926,bold] SEARCH#[bg=#181926,fg=#8aadf4] #[fg=#565f89]n/p next/prev  c case  w wrap  o word  Esc normal"
-                mode_rename_tab    "#[bg=#8aadf4,fg=#181926,bold] RENAME-TAB#[bg=#181926,fg=#8aadf4]"
-                mode_rename_pane   "#[bg=#8aadf4,fg=#181926,bold] RENAME-PANE#[bg=#181926,fg=#8aadf4]"
-                mode_session       "#[bg=#8aadf4,fg=#181926,bold] SESSION#[bg=#181926,fg=#8aadf4] #[fg=#565f89]d detach  w sessions  p plugins  c config  ⌃ O normal"
-                mode_move          "#[bg=#8aadf4,fg=#181926,bold] MOVE#[bg=#181926,fg=#8aadf4] #[fg=#565f89]h/j/k/l move  n/Tab next  p previous  ⌃ H normal"
-                mode_prompt        "#[bg=#8aadf4,fg=#181926,bold] PROMPT#[bg=#181926,fg=#8aadf4]"
-                mode_tmux          "#[bg=#f5a97f,fg=#181926,bold] TMUX#[bg=#181926,fg=#f5a97f] #[fg=#565f89]\" split↓  % split→  c tab  [ scroll  d detach  ⌃ B normal"
+                mode_normal        "#[bg=#668e3d,fg=#e8e9ec,bold] NORMAL#[bg=#e8e9ec,fg=#668e3d] #[fg=#668e3d]⌃ P pane  ⌃ T tab  ⌃ N resize  ⌃ H move  ⌃ S scroll  ⌃ O session  ⌃ G lock  ⌃ Q quit"
+                mode_locked        "#[bg=#8389a3,fg=#e8e9ec,bold] LOCKED #[bg=#e8e9ec,fg=#8389a3] #[fg=#33374c]⌃ G unlock"
+                mode_resize        "#[bg=#2d539e,fg=#e8e9ec,bold] RESIZE#[bg=#e8e9ec,fg=#2d539e] #[fg=#33374c]h/j/k/l grow  H/J/K/L shrink  +/- resize  ⌃ N normal"
+                mode_pane          "#[bg=#2d539e,fg=#e8e9ec,bold] PANE#[bg=#e8e9ec,fg=#2d539e] #[fg=#33374c]h/j/k/l focus  n new  d split↓  r split→  s stack  x close  f fullscreen  c rename"
+                mode_tab           "#[bg=#2d539e,fg=#e8e9ec,bold] TAB#[bg=#e8e9ec,fg=#2d539e] #[fg=#33374c]h/l tab  n new  x close  r rename  s sync  1-9 select"
+                mode_scroll        "#[bg=#2d539e,fg=#e8e9ec,bold] SCROLL#[bg=#e8e9ec,fg=#2d539e] #[fg=#33374c]j/k scroll  ⌃ F/B page  d/u half-page  s search  e edit  ⌃ S normal"
+                mode_enter_search  "#[bg=#2d539e,fg=#e8e9ec,bold] ENT-SEARCH#[bg=#e8e9ec,fg=#2d539e]"
+                mode_search        "#[bg=#2d539e,fg=#e8e9ec,bold] SEARCH#[bg=#e8e9ec,fg=#2d539e] #[fg=#33374c]n/p next/prev  c case  w wrap  o word  Esc normal"
+                mode_rename_tab    "#[bg=#2d539e,fg=#e8e9ec,bold] RENAME-TAB#[bg=#e8e9ec,fg=#2d539e]"
+                mode_rename_pane   "#[bg=#2d539e,fg=#e8e9ec,bold] RENAME-PANE#[bg=#e8e9ec,fg=#2d539e]"
+                mode_session       "#[bg=#2d539e,fg=#e8e9ec,bold] SESSION#[bg=#e8e9ec,fg=#2d539e] #[fg=#33374c]d detach  w sessions  p plugins  c config  ⌃ O normal"
+                mode_move          "#[bg=#2d539e,fg=#e8e9ec,bold] MOVE#[bg=#e8e9ec,fg=#2d539e] #[fg=#33374c]h/j/k/l move  n/Tab next  p previous  ⌃ H normal"
+                mode_prompt        "#[bg=#2d539e,fg=#e8e9ec,bold] PROMPT#[bg=#e8e9ec,fg=#2d539e]"
+                mode_tmux          "#[bg=#c57339,fg=#e8e9ec,bold] TMUX#[bg=#e8e9ec,fg=#c57339] #[fg=#33374c]\" split↓  % split→  c tab  [ scroll  d detach  ⌃ B normal"
 
                 command_vpn_command "{{ ansible_facts['user_dir'] }}/.config/zellij/scripts/vpn-status"
-                command_vpn_format "#[bg=#181926,fg=#5d8053]#[bg=#5d8053,fg=#46bd26] 🌍 {stdout} "
+                command_vpn_format "#[bg=#e8e9ec,fg=#dcdfe7]#[bg=#dcdfe7,fg=#668e3d] 🌍 {stdout} "
                 command_vpn_interval "5"
                 command_vpn_rendermode "static"
 
-                datetime "#[bg=#5d8053,fg=#363a4f]#[bg=#363a4f,fg=#8bd5ca,bold] {format}"
+                datetime "#[bg=#dcdfe7,fg=#dcdfe7]#[bg=#dcdfe7,fg=#3f83a6,bold] {format}"
                 datetime_format "%H:%M"
 
             }
